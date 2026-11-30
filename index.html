@@ -146,7 +146,7 @@ const fmt=(x,dp=0)=>(x==null||!isFinite(x))?'–':Number(x).toLocaleString('en-U
 const pc=(x,dp=2)=>(x==null||!isFinite(x))?'–':fmt(x,dp)+'%';
 let M=null,D={},PAGE='OB';
 const DEF={from:0,to:0,master:new Set(),cat3:'',art:'',outlet:'',region:'',district:'',ptype:'',mov:new Set(),qf:2,df:10};
-let F=Object.assign({},DEF,{master:new Set(),mov:new Set()});
+let F=Object.assign({},DEF,{master:new Set(),mov:new Set(),ident:new Set()});
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function dayDate(i){const p=M.start.split('-').map(Number);return new Date(Date.UTC(p[0],p[1]-1,p[2]+i))}
 function dayLabel(i){const d=dayDate(i);return MON[d.getUTCMonth()]+' '+d.getUTCDate()+' '+WD[d.getUTCDay()]}
@@ -167,6 +167,8 @@ async function load(){
   D.saleIdx=new Map();
   if(D.sale){for(let i=0;i<D.sale.n;i++){const k=D.sale.o[i]*100000+D.sale.a[i];let l=D.saleIdx.get(k);if(!l){l=[];D.saleIdx.set(k,l)}l.push(i)}}
   M.aIdx=new Map(M.articles.c.map((c,i)=>[c,i]));
+  M.ident=M.ident||{depts:[],ob:[],us:[]};M.identMap={ob:new Map(),us:new Map()};
+  for(const k of ['ob','us'])for(const [o,a,di] of M.ident[k]){const key=o+'|'+a;M.identMap[k].set(key,(M.identMap[k].get(key)||0)|(1<<di))}
   F.from=0;F.to=M.days-1;F.df=Math.max(10,Math.ceil(M.keep_dev));
   
 }
@@ -193,6 +195,8 @@ function outMask(F,allowDC){
   }return m;
 }
 function movMask(F){const m=new Uint8Array(M.movs.length);for(let i=0;i<m.length;i++)m[i]=(F.mov.size==0||F.mov.has(M.movs[i]))?1:0;return m}
+const identSelMask=()=>{let m=0;M.ident.depts.forEach((d,i)=>{if(F.ident.has(d))m|=1<<i});return m};
+const identHit=(kind,oc,ac,m)=>((M.identMap[kind].get(oc+'|'+ac)||0)&m)!==0;
 const ptOK=(F,t)=>F.ptype===''||(F.ptype==='cash'?t===1:t===0);
 /* ============================== OVER BUYING ============================== */
 function natAvg(F){            // per article: most common price cluster (4% bins, centre +-2 bins) -> [q,v] so that v/q is the average
@@ -223,10 +227,11 @@ function computeOB(F){
   const res={rows:[],pairs:new Map(),avg:null};
   if(!R)return res;
   const am=artMask(F),om=outMask(F,false),mm=movMask(F),av=natAvg(F);res.avg=av;
-  const PQ=new Float64Array(nO*nA),PV=new Float64Array(nO*nA),seen=[];
+  const PQ=new Float64Array(nO*nA),PV=new Float64Array(nO*nA),seen=[],idm=F.ident.size?identSelMask():-1,idOK=new Map();
   for(let i=0;i<R.n;i++){
     const d=R.d[i];if(d<F.from||d>F.to)continue;const a=R.a[i],o=R.o[i];
     if(!am[a]||!om[o]||!mm[R.m[i]]||!ptOK(F,R.t[i]))continue;
+    if(idm>=0){const kk=o*nA+a;let ok=idOK.get(kk);if(ok===undefined){ok=identHit('ob',O.c[o],A.c[a],idm);idOK.set(kk,ok)}if(!ok)continue}
     const k=o*nA+a;if(PQ[k]===0&&PV[k]===0)seen.push(k);PQ[k]+=R.q[i];PV[k]+=R.v[i];
   }
   const incArts=new Set(),incKeys=[];
@@ -299,13 +304,13 @@ function computeUS(F){
   for(let i=0;i<S.n;i++){const d=S.d[i];if(d<F.from||d>F.to)continue;const a=S.a[i],o=S.o[i];if(!am[a]||!om[o])continue;
     const k=o*nA+a;let x=P.get(k);if(!x){x={o,a,q:0,nsi:0,cog:0,qp:0,nsip:0};P.set(k,x)}
     x.q+=S.q[i];x.nsi+=S.nsi[i];x.cog+=S.cog[i];x.qp+=S.qp[i];x.nsip+=S.nsip[i]}
-  const incArts=new Set();let iq=0,in_=0,ic=0,allQp=0,allN=0;
+  const incArts=new Set(),idm=F.ident.size?identSelMask():-1;let iq=0,in_=0,ic=0,allQp=0,allN=0;
   for(const x of P.values()){
     allQp+=x.qp;allN+=x.nsip;
     const inc=x.qp>0?x.nsip/x.qp:0,nat=nq[x.a]>0?nn[x.a]/nq[x.a]:0;
     if(inc===0||nat===0)continue;
     const dp=x.q<F.qf?null:(inc-nat)/nat*100;
-    if(dp!==null&&dp<-F.df&&x.q>F.qf){
+    if(dp!==null&&dp<-F.df&&x.q>F.qf&&(idm<0||identHit('us',M.outlets.c[x.o],A.c[x.a],idm))){
       const im=marginOf(x.nsi,x.cog,x.q),am_=marginOf(sn[x.a],sc[x.a],sq[x.a]);
       res.rows.push({o:x.o,a:x.a,q:x.q,cog:x.cog,nsi:x.nsi,inc,nat,dp,loss:x.q*nat-x.q*inc,im:im==null?null:im*100,am:am_==null?null:am_*100});
       incArts.add(x.a);iq+=x.q;in_+=x.nsi;ic+=x.cog}}
@@ -433,14 +438,16 @@ function buildFilters(){
   h.push('<div class="f"><label>Quantity floor (n)</label><input type="number" id="fQf" min="0" step="1"></div>');
   h.push('<div class="f"><label>Deviation floor % (min '+Math.ceil(M.keep_dev)+')</label><input type="number" id="fDf" min="'+Math.ceil(M.keep_dev)+'" step="1"></div>');
   h.push('<div class="f"><label>&nbsp;</label><button class="btn" id="fReset" style="width:100%;padding:7px">Reset filters</button></div>');
-  h.push('<div class="f full ob"><label>Movement type</label><div class="chips" id="fMov">'+M.movs.filter(m=>m).slice(0,14).map(m=>'<span class="chip" data-v="'+esc(m)+'">'+esc(m)+'</span>').join('')+'</div></div>');
+  h.push('<div class="f" id="identF"><label>Identified incidents by</label><div class="ms" id="msWrap2"><button type="button" class="msb" id="idBtn"></button><div class="mp" id="fIdent"></div></div></div>');
+  h.push('<div class="f ob" style="grid-column:2/-1"><label>Movement type</label><div class="chips" id="fMov">'+M.movs.filter(m=>m).slice(0,14).map(m=>'<span class="chip" data-v="'+esc(m)+'">'+esc(m)+'</span>').join('')+'</div></div>');
   $('#filters').innerHTML=h.join('');
   const on=(id,ev,fn)=>$(id).addEventListener(ev,fn);
   let tmr;const deb=fn=>()=>{clearTimeout(tmr);tmr=setTimeout(fn,250)};
   on('#fFrom','change',()=>{F.from=Math.max(0,Math.min(M.days-1,isoDay($('#fFrom').value)));if(F.to<F.from)F.to=F.from;syncInputs();render()});
   on('#fTo','change',()=>{F.to=Math.max(0,Math.min(M.days-1,isoDay($('#fTo').value)));if(F.from>F.to)F.from=F.to;syncInputs();render()});
   on('#msBtn','click',e=>{e.stopPropagation();$('#msWrap').classList.toggle('open')});
-  document.addEventListener('click',e=>{if(!$('#msWrap').contains(e.target))$('#msWrap').classList.remove('open')});
+  document.addEventListener('click',e=>{if(!$('#msWrap').contains(e.target))$('#msWrap').classList.remove('open');if(!$('#msWrap2').contains(e.target))$('#msWrap2').classList.remove('open')});
+  on('#idBtn','click',e=>{e.stopPropagation();$('#msWrap2').classList.toggle('open')});
   $('#fMaster').querySelectorAll('input[data-m]').forEach(c=>c.onchange=()=>{const m=c.dataset.m;c.checked?F.master.add(m):F.master.delete(m);F.cat3='';syncInputs();render()});
   on('#mAll','change',()=>{F.master.clear();F.cat3='';syncInputs();render()});
   $('#fMov').querySelectorAll('.chip').forEach(c=>c.onclick=()=>{const m=c.dataset.v;F.mov.has(m)?F.mov.delete(m):F.mov.add(m);syncInputs();render()});
@@ -450,9 +457,19 @@ function buildFilters(){
   on('#fPt','change',()=>{F.ptype=$('#fPt').value;render()});
   on('#fQf','input',deb(()=>{F.qf=Math.max(0,+$('#fQf').value||0);render()}));
   on('#fDf','input',deb(()=>{F.df=Math.max(Math.ceil(M.keep_dev),+$('#fDf').value||0);render()}));
-  on('#fReset','click',()=>{F=Object.assign({},DEF,{master:new Set(),mov:new Set(),from:0,to:M.days-1,df:10});F.df=Math.max(10,Math.ceil(M.keep_dev));syncInputs();render()});
+  on('#fReset','click',()=>{F=Object.assign({},DEF,{master:new Set(),mov:new Set(),ident:new Set(),from:0,to:M.days-1,df:10});F.df=Math.max(10,Math.ceil(M.keep_dev));syncInputs();render()});
+}
+function syncIdent(){
+  const kind=PAGE==='OB'?'ob':'us',ds=[...new Set(M.ident[kind].map(r=>M.ident.depts[r[2]]))];
+  [...F.ident].forEach(d=>{if(!ds.includes(d))F.ident.delete(d)});
+  $('#identF').style.display=ds.length?'':'none';
+  $('#fIdent').innerHTML='<label class="mi"><input type="checkbox" id="iAll"'+(F.ident.size?'':' checked')+'> <b>All selected</b></label>'+ds.map(d=>'<label class="mi"><input type="checkbox" data-i="'+esc(d)+'"'+(F.ident.has(d)?' checked':'')+'> '+esc(d)+'</label>').join('');
+  $('#idBtn').textContent=(F.ident.size?[...F.ident].join(', '):'All selected')+'  ▾';
+  $('#iAll').onchange=()=>{F.ident.clear();syncIdent();render()};
+  $('#fIdent').querySelectorAll('input[data-i]').forEach(c=>c.onchange=()=>{const d=c.dataset.i;c.checked?F.ident.add(d):F.ident.delete(d);syncIdent();render()});
 }
 function syncInputs(){
+  syncIdent();
   $('#fFrom').value=dayISO(F.from);$('#fTo').value=dayISO(F.to);
   $('#fMaster').querySelectorAll('input[data-m]').forEach(c=>c.checked=F.master.has(c.dataset.m));
   $('#mAll').checked=F.master.size===0;
@@ -588,7 +605,7 @@ function render(){
   try{(PAGE==='OB'?renderOB:renderUS)();}catch(e){console.error(e);$('#foot').textContent='Render error: '+e.message}
 }
 const INTRO={OB:'Over buying: receiving unit cost is well above the most common price of the same article. The Deviation % shade grows with the deviation, from pale (10%) to strongest (80% and above). Quantity must be above n.',US:'Under sale: the outlet sells an article well below its national average selling price. The Deviation % shade grows with the gap, from pale (10%) to strongest (80% and below). Quantity must be above n.'};
-function setPage(p){PAGE=p;$('#intro').textContent=INTRO[p];$('#pageOB').style.display=p==='OB'?'':'none';$('#pageUS').style.display=p==='US'?'':'none';
+function setPage(p){PAGE=p;F.ident.clear();$('#intro').textContent=INTRO[p];$('#pageOB').style.display=p==='OB'?'':'none';$('#pageUS').style.display=p==='US'?'':'none';
   $('#tabOB').classList.toggle('on',p==='OB');$('#tabUS').classList.toggle('on',p==='US');syncInputs();render()}
 function setTheme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem('pw-theme',t)}catch(e){}}
 (async function(){
