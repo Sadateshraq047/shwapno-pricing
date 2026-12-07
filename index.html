@@ -114,6 +114,29 @@ svg text{font-family:var(--font)}
 #loading{padding:60px;text-align:center;color:var(--ink-soft)}
 .demo{background:#f5b800;color:#14224d;text-align:center;font-weight:700;padding:4px}
 footer{color:var(--ink-mute);font-size:12px;padding:10px 0 30px}
+
+/* incident status lights (shared Google Sheet, see status_backend/Code.gs) */
+td.hasst{padding-left:32px}
+td.hasst:not(.fz){position:relative}
+.stl{position:absolute;left:10px;top:50%;margin-top:-8px;width:16px;height:16px;border-radius:50%;border:2px solid #9fb0d2;background:var(--surface);cursor:pointer;padding:0;transition:transform .12s}
+.stl:hover{transform:scale(1.2)} .stl.off{cursor:not-allowed;opacity:.45}
+.stl[data-st=open],.dot.open{background:#2fb35a;border-color:#1c8a41;box-shadow:0 0 7px 1px rgba(47,179,90,.6)}
+.stl[data-st=running],.dot.running{background:#f6c61a;border-color:#c49700;box-shadow:0 0 7px 1px rgba(246,198,26,.65)}
+.stl[data-st=closed],.dot.closed{background:#e24a4a;border-color:#b02a2a;box-shadow:0 0 7px 1px rgba(226,74,74,.55)}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #9fb0d2;vertical-align:-2px}
+.stf{display:flex;align-items:center;gap:4px;font-weight:600;color:var(--ink);font-size:12px}
+.stb{display:flex;align-items:center;gap:6px;border:1px solid transparent;background:none;border-radius:999px;padding:2px 10px 2px 6px;cursor:pointer;font:inherit;font-weight:600;font-size:12px;color:var(--ink)}
+.stb:hover{border-color:var(--line)} .stb.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,var(--surface))}
+.stoff{font-size:12px;color:var(--ink-mute);white-space:nowrap}
+#stMenu{position:fixed;z-index:80;width:300px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px rgba(15,27,51,.28);padding:12px 14px;font-size:13px;white-space:normal}
+#stMenu h4{margin:0 0 2px;font-size:14px} #stMenu .sub{color:var(--ink-soft);font-size:12px;margin-bottom:8px;word-break:break-word}
+#stMenu .r2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+#stMenu label{display:block;font-size:11px;color:var(--ink-mute);font-weight:600}
+#stMenu input{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;margin-top:2px}
+#stMenu .opts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+#stMenu .opts button{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);cursor:pointer;font:inherit;font-weight:600}
+#stMenu .opts button:hover{border-color:var(--brand)} #stMenu .opts button.cur{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,var(--surface))}
+#stMenu .last{color:var(--ink-mute);font-size:11.5px;margin-top:6px} #stMenu .msg{color:#c43b3b;font-size:12px;margin-top:6px;min-height:14px}
 </style>
 </head>
 <body>
@@ -346,15 +369,75 @@ function devStyle(dp,over){if(dp==null)return'';const m=over?dp:-dp;if(!(m>=10))
 function devClass(dp,over){if(dp==null)return'';const v=over?dp:-dp;return v>80?'cell-red':v>50?'cell-pink':v>30?'cell-or':v>20?'cell-yel':v>10?'cell-ly':''}
 const OUTC=(fz,w)=>({k:'oc',h:'Outlet',two:1,fz:fz?1:0,w:w||130,top:r=>M.outlets.c[r.o],sub:r=>M.outlets.n[r.o]||'',s:r=>M.outlets.c[r.o]});
 const ARTC=(fz,w)=>({k:'ac',h:'Article',two:1,fz:fz?1:0,w:w||180,top:r=>M.articles.c[r.a],sub:r=>M.articles.n[r.a]||'',s:r=>M.articles.c[r.a]});
+/* ---------- incident status lights (shared through the Google Sheet; keys pover|OUTLET|ARTICLE and punder|OUTLET|ARTICLE) ---------- */
+const ST={api:"",map:new Map(),err:"",names:{open:"Open",running:"Running",closed:"Closed"}};
+const STF={pover:new Set(),punder:new Set()}, STREDO={};
+const stKey=(T,o,a)=>T+"|"+M.outlets.c[o]+"|"+M.articles.c[a];
+const stRec=(T,o,a)=>ST.map.get(stKey(T,o,a))||null;
+const stOf=(T,o,a)=>{const x=stRec(T,o,a);return x?x.status:""};
+const lsGet=k=>{try{return localStorage.getItem(k)||""}catch(e){return""}}, lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+function stWhen(iso){const d=new Date(iso);return isNaN(d)?"":d.toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}
+function stTitle(x){return x?(ST.names[x.status]||"")+" · "+x.by+" · "+stWhen(x.at)+(x.note?" · "+x.note:""):(ST.api?"No status yet - click to set":"Status lights are not connected yet")}
+function stDot(T,o,a){const x=stRec(T,o,a);return'<button type="button" class="stl'+(ST.api?"":" off")+'" data-o="'+o+'" data-a="'+a+'" data-st="'+(x?x.status:"")+'" title="'+esc(stTitle(x))+'" aria-label="Incident status"></button>'}
+function stFilterHTML(T){
+  if(!ST.api)return'<span class="stoff">Status lights: not connected yet</span>';
+  const b=(k,l,c)=>'<button type="button" class="stb'+(STF[T].has(k)?' on':'')+'" data-stf="'+k+'"><i class="dot '+c+'"></i>'+l+'</button>';
+  return'<span class="stf">Status:'+b('open','Open','open')+b('running','Running','running')+b('closed','Closed','closed')+b('n','No status','')+'</span>';
+}
+function stSlot(id,T){
+  const h=$('#'+id+'S');if(!h)return;h.innerHTML=stFilterHTML(T);
+  h.querySelectorAll('.stb').forEach(b=>b.onclick=()=>{const s=STF[T],k=b.dataset.stf;if(s.has(k))s.delete(k);else s.add(k);stSlot(id,T);if(STREDO[T])STREDO[T]()});
+}
+function stCsv(T,o,a){const x=stRec(T,o,a);return x?[ST.names[x.status]||'',x.by,x.at]:['','','']}
+async function stLoad(first){
+  if(first){try{const c=await(await fetch('status_config.json',{cache:'no-cache'})).json();ST.api=(c.api||'').trim()}catch(e){ST.api=''}}
+  if(!ST.api)return false;
+  try{
+    const j=await(await fetch(ST.api+'?action=list&t='+Date.now(),{redirect:'follow'})).json();
+    if(!j.ok)throw new Error(j.error||'Status store error');
+    const m=new Map();j.items.forEach(x=>m.set(x.key,x));
+    const ch=JSON.stringify([...m])!==JSON.stringify([...ST.map]);ST.map=m;ST.err='';return ch;
+  }catch(e){ST.err=String(e.message||e);return false}
+}
+async function stSave(T,o,a,status,by,pin,note){
+  const body={action:'set',key:stKey(T,o,a),status,by,pin,note};
+  const j=await(await fetch(ST.api,{method:'POST',redirect:'follow',body:JSON.stringify(body)})).json();
+  if(!j.ok)throw new Error(j.error||'Could not save');
+  if(status)ST.map.set(j.item.key,j.item);else ST.map.delete(j.item.key);
+}
+function stClose(){const m=document.getElementById('stMenu');if(m)m.remove()}
+function stOpen(btn,T){
+  stClose();if(!ST.api)return;
+  const o=+btn.dataset.o,a=+btn.dataset.a,cur=stRec(T,o,a),r=btn.getBoundingClientRect();
+  const m=document.createElement('div');m.id='stMenu';
+  m.innerHTML='<h4>Incident status</h4><div class="sub">'+esc(M.outlets.c[o]+' · '+M.articles.c[a]+' '+(M.articles.n[a]||''))+'</div>'
+   +'<div class="r2"><div><label>Your name</label><input id="stBy" maxlength="40" value="'+esc(lsGet('rw-name'))+'"></div><div><label>PIN</label><input id="stPin" type="password" value="'+esc(lsGet('rw-pin'))+'"></div></div>'
+   +'<div class="opts">'+['open','running','closed'].map(s=>'<button type="button" data-s="'+s+'"'+(cur&&cur.status===s?' class="cur"':'')+'><i class="dot '+s+'"></i>'+ST.names[s]+'</button>').join('')+'<button type="button" data-s="">Clear light</button></div>'
+   +'<label>Note (optional)</label><input id="stNote" maxlength="200" value="'+esc(cur?cur.note:'')+'">'
+   +(cur?'<div class="last">Now: '+esc(ST.names[cur.status])+' · '+esc(cur.by)+' · '+esc(stWhen(cur.at))+'</div>':'<div class="last">No status yet.</div>')+'<div class="msg" id="stMsg"></div>';
+  document.body.appendChild(m);
+  const w=300,x=Math.max(8,Math.min(innerWidth-w-8,r.left)),y=Math.min(innerHeight-m.offsetHeight-8,r.bottom+6);m.style.left=x+'px';m.style.top=Math.max(8,y)+'px';
+  m.addEventListener('click',async e=>{
+    const b=e.target.closest('button[data-s]');if(!b)return;
+    const by=$('#stBy').value.trim(),pin=$('#stPin').value,msg=$('#stMsg');
+    if(!by){msg.textContent='Type your name first.';return}if(!pin){msg.textContent='Type the PIN first.';return}
+    msg.style.color='var(--ink-mute)';msg.textContent='Saving…';m.querySelectorAll('button').forEach(x=>x.disabled=true);
+    try{await stSave(T,o,a,b.dataset.s,by,pin,$('#stNote').value.trim());lsSet('rw-name',by);lsSet('rw-pin',pin);stClose();if(STREDO[T])STREDO[T]()}
+    catch(err){msg.style.color='#c43b3b';msg.textContent=(err.message==='Failed to fetch'?'Could not reach the sheet. Check your internet.':err.message);m.querySelectorAll('button').forEach(x=>x.disabled=false);if(err.message==='Wrong PIN')lsSet('rw-pin','')}
+  });
+}
+document.addEventListener('click',e=>{if(!e.target.closest('#stMenu')&&!e.target.closest('.stl'))stClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')stClose()});
 function renderTable(host,id,cols,rows,o){
   o=o||{};const st=SORT[id]||(SORT[id]=o.sort||{k:null,d:1});
+  if(o.st&&STF[o.st].size)rows=rows.filter(r=>STF[o.st].has(stOf(o.st,r.o,r.a)||'n'));
   if(st.k){const c=cols.find(c=>c.k===st.k);if(c){const g=c.s||(r=>r[c.k]);rows=rows.slice().sort((a,b)=>{const x=g(a),y=g(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return(x<y?-1:x>y?1:0)*st.d})}}
   const max=o.max||500,vis=rows.slice(0,max);
   let lf=0,lastFz=-1;cols.forEach((c,i)=>{if(c.fz)lastFz=i});
   const pos=cols.map((c,i)=>{const l=lf;if(c.fz)lf+=c.w||140;const w=c.w||140;return (c.fz?'left:'+l+'px;':'')+(c.w?'width:'+w+'px;min-width:'+w+'px;max-width:'+w+'px;':'')});
   const fzc=(c,i)=>c.fz?' fz'+(i===lastFz?' fzl':''):'';
   let h='<div class="tw"><table><thead><tr>'+cols.map((c,i)=>'<th class="'+(c.n?'n':'')+fzc(c,i)+'"'+(pos[i]?' style="'+pos[i]+'"':'')+' data-k="'+c.k+'">'+esc(c.h)+(st.k===c.k?(st.d>0?' ▲':' ▼'):'')+'</th>').join('')+'</tr></thead><tbody>';
-  vis.forEach((r,i)=>{h+='<tr class="'+(o.click?'click ':'')+(o.isSel&&o.isSel(r)?'on':'')+'" data-i="'+i+'">'+cols.map((c,i)=>{if(c.two){const a=c.top(r),b=c.sub(r);return'<td class="two'+fzc(c,i)+'" style="'+pos[i]+(pos[i]?'':'max-width:230px;')+'" title="'+esc(a+' - '+b)+'"><div class="t1">'+esc(a)+'</div><div class="t2">'+esc(b)+'</div></td>'}
+  vis.forEach((r,i)=>{h+='<tr class="'+(o.click?'click ':'')+(o.isSel&&o.isSel(r)?'on':'')+'" data-i="'+i+'">'+cols.map((c,i)=>{if(c.two){const a=c.top(r),b=c.sub(r);const ls=o.st&&c.k==='oc';return'<td class="two'+fzc(c,i)+(ls?' hasst':'')+'" style="'+pos[i]+(pos[i]?'':'max-width:230px;')+'" title="'+esc(a+' - '+b)+'">'+(ls?stDot(o.st,r.o,r.a):'')+'<div class="t1">'+esc(a)+'</div><div class="t2">'+esc(b)+'</div></td>'}
     const v=c.f?c.f(r):r[c.k];const cls=(c.n?'n ':'')+(c.st?'dv ':'')+(c.cls?c.cls(r):'');const sty=c.st?c.st(r):'';return'<td class="'+cls+'"'+(sty?' style="'+sty+'"':'')+' title="'+esc(v)+'">'+esc(v)+'</td>'}).join('')+'</tr>'});
   h+='</tbody></table></div>';
   if(!rows.length)h='<div class="empty">'+(o.empty||'No rows for the current filters.')+'</div>';
@@ -362,12 +445,14 @@ function renderTable(host,id,cols,rows,o){
   host.querySelectorAll('th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(st.k===k)st.d=-st.d;else{st.k=k;st.d=1}renderTable(host,id,cols,rows,o)});
   if(o.click)host.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>o.click(vis[+tr.dataset.i]));
   const cnt=host.parentElement.querySelector('.c');if(cnt)cnt.textContent=fmt(rows.length)+' rows'+(rows.length>max?' (top '+max+'; CSV has all)':'');
-  host._csv=()=>toCSV(cols,rows);
+  if(o.st)host.querySelectorAll('.stl').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();stOpen(b,o.st)}));
+  host._csv=()=>toCSV(cols,rows,o.st);
 }
-function toCSV(cols,rows){
+function toCSV(cols,rows,T){
   const q=v=>{v=v==null?'':String(v);return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
   const hd=c=>c.two?[q(c.h+' Code'),q(c.h+' Name')]:[q(c.h)],cl=(c,r)=>c.two?[q(c.top(r)),q(c.sub(r))]:[q(c.f?c.f(r):r[c.k])];
-  return '﻿'+[cols.map(hd).flat().join(',')].concat(rows.map(r=>cols.map(c=>cl(c,r)).flat().join(','))).join('\r\n');
+  const sh=T?['Status','Status by','Status updated'].map(q):[],sc=r=>T?stCsv(T,r.o,r.a).map(q):[];
+  return '﻿'+[cols.map(hd).flat().concat(sh).join(',')].concat(rows.map(r=>cols.map(c=>cl(c,r)).flat().concat(sc(r)).join(','))).join('\r\n');
 }
 function download(name,host){
   if(!host._csv)return;const b=new Blob([host._csv()],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');
@@ -485,7 +570,7 @@ function buildPages(){
   $('#pageOB').innerHTML=
    '<div class="cards" id="obCards"></div><div class="note" id="obNote"></div><div class="sel" id="obSel"></div>'+
    '<div class="panel"><div class="ph"><h2>Over Buying Price Comparison Pane</h2><span class="c" id="obCmpC"></span></div><div class="chart" id="obChart"></div></div>'+
-   panel('obT1','Table 1 - Outlet Over Buying price by Period Incident')+
+   panel('obT1','Table 1 - Outlet Over Buying price by Period Incident','<span id="obT1S"></span>')+
    '<div class="row2">'+panel('obT2','Table 2 - Outlet Over Buying price by Daily Incidents')+panel('obT5','Table 5 - PO Detail Table')+'</div>'+
    panel('obT3','Table 3 - DC Over Buying price Incidents (DK11, DK14)')+
    '<div class="row3"><div class="panel"><div class="ph"><h2 id="obCatT">Over Buying Price by Category</h2></div><div class="chart" id="obCat"></div></div>'+
@@ -494,7 +579,7 @@ function buildPages(){
   $('#pageUS').innerHTML=
    '<div class="cards" id="usCards"></div><div class="note" id="usNote"></div><div class="sel" id="usSel"></div>'+
    '<div class="panel"><div class="ph"><h2>Outlet Under Sale Price Comparison Pane</h2></div><div class="chart" id="usChart"></div></div>'+
-   panel('usT1','Table 1 - Under Sale price Periodic Incidents')+panel('usT2','Table 2 - Under Sale price Daily Incidents')+
+   panel('usT1','Table 1 - Under Sale price Periodic Incidents','<span id="usT1S"></span>')+panel('usT2','Table 2 - Under Sale price Daily Incidents')+
    '<div class="row3"><div class="panel"><div class="ph"><h2 id="usCatT">Under Sale Incidents by Category</h2></div><div class="chart" id="usCat"></div></div>'+
    '<div class="panel"><div class="ph"><h2>Under Sale Price By Division</h2></div><div class="chart" id="usDiv"></div></div>'+
    '<div class="panel"><div class="ph"><h2>Under Sale Price Incident by District</h2></div><div class="chart" id="usMap"></div></div></div>';
@@ -519,13 +604,14 @@ function renderOB(){
   selBox('#obSel',res);
   svgCombo($('#obChart'),obDaily(F,res),{l1:'Unit Receiving Cost',l2:'Avg Unit Receiving Cost',lq:'Receiving Qty'});
   const col=[
-    OUTC(1),ARTC(1),
+    OUTC(1,150),ARTC(1),
     {k:'dp',h:'Deviation % (Above n)',n:1,f:r=>fmt(r.dp,2),s:r=>r.dp,st:r=>marginOK(r)?'':devStyle(r.dp,true)},
     {k:'c3',h:'Cat 3',f:r=>M.cat3[A.c3[r.a]]},{k:'q',h:'Receiving Qty',n:1,f:r=>fmt(r.q),s:r=>r.q},{k:'v',h:'Receiving Cost',n:1,f:r=>fmt(r.v),s:r=>r.v},
     {k:'u',h:'Unit Receiving Cost',n:1,f:r=>fmt(r.u,2),s:r=>r.u},{k:'avg',h:'Avg Unit Receiving Cost',n:1,f:r=>fmt(r.avg,2),s:r=>r.avg},
     {k:'loss',h:'Total Receiving Loss',n:1,f:r=>fmt(r.loss,2),s:r=>r.loss},
     {k:'im',h:'Incident Sale Margin %',n:1,f:r=>pc(r.im),s:r=>r.im},{k:'am',h:'Avg Sale Margin %',n:1,f:r=>pc(r.am),s:r=>r.am}];
-  renderTable($('#obT1'),'obT1',col,res.rows,{sort:{k:'dp',d:-1},click:r=>setSel(A.c[r.a],O.c[r.o]),isSel});
+  const oT1={sort:{k:'dp',d:-1},click:r=>setSel(A.c[r.a],O.c[r.o]),isSel,st:'pover'};
+  STREDO.pover=()=>renderTable($('#obT1'),'obT1',col,res.rows,oT1);stSlot('obT1','pover');STREDO.pover();
   // Table 2: daily rows of incident pairs
   const R=D.recv,am=artMask(F),mm=movMask(F),acc=new Map();
   if(R)for(let i=0;i<R.n;i++){const d=R.d[i];if(d<F.from||d>F.to)continue;const k=R.o[i]*100000+R.a[i];if(!res.incKeys.has(k)||!mm[R.m[i]]||!ptOK(F,R.t[i]))continue;
@@ -579,13 +665,14 @@ function renderUS(){
   $('#usNote').innerHTML='For selected date range of <b>'+days+'</b> days, for <b>'+res.rows.length+'</b> under-pricing incidents, the Sale Margin% was <b>'+(res.incMargin==null?'n/a':pc(res.incMargin*100,1))+'</b> vs Average Sale Margin% <b>'+(res.avgMargin==null?'n/a':pc(res.avgMargin*100,1))+'</b>.';
   selBox('#usSel',res);
   svgCombo($('#usChart'),usDaily(F,res),{l1:'Incident average price',l2:'National Avg Price',lq:'Sales Qty'});
-  const col=[OUTC(1),ARTC(1),
+  const col=[OUTC(1,150),ARTC(1),
     {k:'dp',h:'Price Deviation %',n:1,f:r=>fmt(r.dp,2),s:r=>r.dp,st:r=>marginOK(r)?'':devStyle(r.dp,false)},{k:'c3',h:'Cat',f:r=>M.cat3[A.c3[r.a]]},
     {k:'q',h:'Quantity',n:1,f:r=>fmt(r.q),s:r=>r.q},{k:'cog',h:'COG (SAP)',n:1,f:r=>fmt(r.cog),s:r=>r.cog},{k:'nsi',h:'NSI',n:1,f:r=>fmt(r.nsi),s:r=>r.nsi},
     {k:'inc',h:'Incident Avg Price',n:1,f:r=>fmt(r.inc,0),s:r=>r.inc},{k:'nat',h:'National Avg Price',n:1,f:r=>fmt(r.nat,2),s:r=>r.nat},
     {k:'loss',h:'Total Sale Loss',n:1,f:r=>fmt(r.loss),s:r=>r.loss},
     {k:'im',h:'Incident Sale Margin %',n:1,f:r=>pc(r.im),s:r=>r.im},{k:'am',h:'Avg Sale Margin %',n:1,f:r=>pc(r.am),s:r=>r.am}];
-  renderTable($('#usT1'),'usT1',col,res.rows,{sort:{k:'dp',d:1},click:r=>setSel(A.c[r.a],O.c[r.o]),isSel});
+  const uT1={sort:{k:'dp',d:1},click:r=>setSel(A.c[r.a],O.c[r.o]),isSel,st:'punder'};
+  STREDO.punder=()=>renderTable($('#usT1'),'usT1',col,res.rows,uT1);stSlot('usT1','punder');STREDO.punder();
   const S=D.sale,acc=[];
   if(S)for(let i=0;i<S.n;i++){const d=S.d[i];if(d<F.from||d>F.to)continue;if(!res.incKeys.has(S.o[i]*100000+S.a[i]))continue;acc.push({d,o:S.o[i],a:S.a[i],q:S.q[i],cog:S.cog[i],nsi:S.nsi[i],inc:S.qp[i]>0?S.nsip[i]/S.qp[i]:null})}
   renderTable($('#usT2'),'usT2',[OUTC(1),ARTC(1),{k:'d',h:'Day Label',f:r=>dayLabel(r.d),s:r=>r.d},
@@ -621,6 +708,8 @@ function setTheme(t){document.documentElement.dataset.theme=t;try{localStorage.s
   $('#loading').style.display='none';$('#app').style.display='';syncInputs();render();
   window.PW={M,D,computeOB,computeUS,computeDC,get F(){return F},setF(o){F=Object.assign(F,o)},DEF};
   window.PW_READY=true;
+  stLoad(true).then(()=>{if(ST.api)render()});
+  setInterval(()=>stLoad(false).then(ch=>{if(ch&&!document.getElementById('stMenu')){if(STREDO.pover)STREDO.pover();if(STREDO.punder)STREDO.punder()}}),60000);
 })();
 </script>
 </body>
