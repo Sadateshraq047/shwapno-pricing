@@ -127,6 +127,7 @@ td.hasst:not(.fz){position:relative}
 .stf{display:flex;align-items:center;gap:4px;font-weight:600;color:var(--ink);font-size:12px}
 .stb{display:flex;align-items:center;gap:6px;border:1px solid transparent;background:none;border-radius:999px;padding:2px 10px 2px 6px;cursor:pointer;font:inherit;font-weight:600;font-size:12px;color:var(--ink)}
 .stb:hover{border-color:var(--line)} .stb.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,var(--surface))}
+.stn{max-width:220px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:12px;font-weight:600}
 .stoff{font-size:12px;color:var(--ink-mute);white-space:nowrap}
 #stMenu{position:fixed;z-index:80;width:300px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px rgba(15,27,51,.28);padding:12px 14px;font-size:13px;white-space:normal}
 #stMenu h4{margin:0 0 2px;font-size:14px} #stMenu .sub{color:var(--ink-soft);font-size:12px;margin-bottom:8px;word-break:break-word}
@@ -371,7 +372,7 @@ const OUTC=(fz,w)=>({k:'oc',h:'Outlet',two:1,fz:fz?1:0,w:w||130,top:r=>M.outlets
 const ARTC=(fz,w)=>({k:'ac',h:'Article',two:1,fz:fz?1:0,w:w||180,top:r=>M.articles.c[r.a],sub:r=>M.articles.n[r.a]||'',s:r=>M.articles.c[r.a]});
 /* ---------- incident status lights (shared through the Google Sheet; keys pover|OUTLET|ARTICLE and punder|OUTLET|ARTICLE) ---------- */
 const ST={api:"",map:new Map(),err:"",names:{open:"Open",running:"Running",closed:"Closed"}};
-const STF={pover:new Set(),punder:new Set()}, STREDO={};
+const STF={pover:new Set(),punder:new Set()}, STN={pover:'',punder:''}, STREDO={};
 const stKey=(T,o,a)=>T+"|"+M.outlets.c[o]+"|"+M.articles.c[a];
 const stRec=(T,o,a)=>ST.map.get(stKey(T,o,a))||null;
 const stOf=(T,o,a)=>{const x=stRec(T,o,a);return x?x.status:""};
@@ -382,11 +383,15 @@ function stDot(T,o,a){const x=stRec(T,o,a);return'<button type="button" class="s
 function stFilterHTML(T){
   if(!ST.api)return'<span class="stoff">Status lights: not connected yet</span>';
   const b=(k,l,c)=>'<button type="button" class="stb'+(STF[T].has(k)?' on':'')+'" data-stf="'+k+'"><i class="dot '+c+'"></i>'+l+'</button>';
-  return'<span class="stf">Status:'+b('open','Open','open')+b('running','Running','running')+b('closed','Closed','closed')+b('n','No status','')+'</span>';
+  const names=[...new Set([...ST.map.values()].filter(x=>x.key.startsWith(T+'|')).map(x=>x.by).filter(Boolean))].sort((x,y)=>x.localeCompare(y));
+  if(STN[T]&&!names.includes(STN[T]))names.push(STN[T]);
+  const sel='<select class="stn" title="Show only the cases set by this person"><option value="">All names</option>'+names.map(n=>'<option value="'+esc(n)+'"'+(n===STN[T]?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select>';
+  return'<span class="stf">Status:'+b('open','Open','open')+b('running','Running','running')+b('closed','Closed','closed')+b('n','No status','')+'<span style="margin-left:8px">Set by:</span>'+sel+'</span>';
 }
 function stSlot(id,T){
   const h=$('#'+id+'S');if(!h)return;h.innerHTML=stFilterHTML(T);
-  h.querySelectorAll('.stb').forEach(b=>b.onclick=()=>{const s=STF[T],k=b.dataset.stf;if(s.has(k))s.delete(k);else s.add(k);stSlot(id,T);if(STREDO[T])STREDO[T]()});
+  h.querySelectorAll('.stb').forEach(b=>b.onclick=()=>{const s=STF[T],k=b.dataset.stf;if(s.has(k))s.delete(k);else s.add(k);if(STREDO[T])STREDO[T]()});
+  const sn=h.querySelector('.stn');if(sn)sn.onchange=()=>{STN[T]=sn.value;if(STREDO[T])STREDO[T]()};
 }
 function stCsv(T,o,a){const x=stRec(T,o,a);return x?[ST.names[x.status]||'',x.by,x.at]:['','','']}
 async function stLoad(first){
@@ -431,6 +436,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')stClose()});
 function renderTable(host,id,cols,rows,o){
   o=o||{};const st=SORT[id]||(SORT[id]=o.sort||{k:null,d:1});
   if(o.st&&STF[o.st].size)rows=rows.filter(r=>STF[o.st].has(stOf(o.st,r.o,r.a)||'n'));
+  if(o.st&&STN[o.st])rows=rows.filter(r=>{const x=stRec(o.st,r.o,r.a);return x&&x.by===STN[o.st]});
   if(st.k){const c=cols.find(c=>c.k===st.k);if(c){const g=c.s||(r=>r[c.k]);rows=rows.slice().sort((a,b)=>{const x=g(a),y=g(b);if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return(x<y?-1:x>y?1:0)*st.d})}}
   const max=o.max||500,vis=rows.slice(0,max);
   let lf=0,lastFz=-1;cols.forEach((c,i)=>{if(c.fz)lastFz=i});
@@ -611,7 +617,7 @@ function renderOB(){
     {k:'loss',h:'Total Receiving Loss',n:1,f:r=>fmt(r.loss,2),s:r=>r.loss},
     {k:'im',h:'Incident Sale Margin %',n:1,f:r=>pc(r.im),s:r=>r.im},{k:'am',h:'Avg Sale Margin %',n:1,f:r=>pc(r.am),s:r=>r.am}];
   const oT1={sort:{k:'dp',d:-1},click:r=>setSel(A.c[r.a],O.c[r.o]),isSel,st:'pover'};
-  STREDO.pover=()=>renderTable($('#obT1'),'obT1',col,res.rows,oT1);stSlot('obT1','pover');STREDO.pover();
+  STREDO.pover=()=>{stSlot('obT1','pover');renderTable($('#obT1'),'obT1',col,res.rows,oT1)};STREDO.pover();
   // Table 2: daily rows of incident pairs
   const R=D.recv,am=artMask(F),mm=movMask(F),acc=new Map();
   if(R)for(let i=0;i<R.n;i++){const d=R.d[i];if(d<F.from||d>F.to)continue;const k=R.o[i]*100000+R.a[i];if(!res.incKeys.has(k)||!mm[R.m[i]]||!ptOK(F,R.t[i]))continue;
@@ -672,7 +678,7 @@ function renderUS(){
     {k:'loss',h:'Total Sale Loss',n:1,f:r=>fmt(r.loss),s:r=>r.loss},
     {k:'im',h:'Incident Sale Margin %',n:1,f:r=>pc(r.im),s:r=>r.im},{k:'am',h:'Avg Sale Margin %',n:1,f:r=>pc(r.am),s:r=>r.am}];
   const uT1={sort:{k:'dp',d:1},click:r=>setSel(A.c[r.a],O.c[r.o]),isSel,st:'punder'};
-  STREDO.punder=()=>renderTable($('#usT1'),'usT1',col,res.rows,uT1);stSlot('usT1','punder');STREDO.punder();
+  STREDO.punder=()=>{stSlot('usT1','punder');renderTable($('#usT1'),'usT1',col,res.rows,uT1)};STREDO.punder();
   const S=D.sale,acc=[];
   if(S)for(let i=0;i<S.n;i++){const d=S.d[i];if(d<F.from||d>F.to)continue;if(!res.incKeys.has(S.o[i]*100000+S.a[i]))continue;acc.push({d,o:S.o[i],a:S.a[i],q:S.q[i],cog:S.cog[i],nsi:S.nsi[i],inc:S.qp[i]>0?S.nsip[i]/S.qp[i]:null})}
   renderTable($('#usT2'),'usT2',[OUTC(1),ARTC(1),{k:'d',h:'Day Label',f:r=>dayLabel(r.d),s:r=>r.d},
